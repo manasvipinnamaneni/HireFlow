@@ -1,0 +1,61 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+build/
+.vite/
+
+# Uploaded candidate resumes
+uploads/
+*.pdf
+*.docx
+
+# Database backups
+*.sql
+*.sql.gz
+
+# n8n backups
+*.tar.gz
+
+# Logs
+*.log
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local source archives and test data
+backend.zip
+frontend.zip
+sample_resume.txt
+
+# Local backups
+HireFlow_Backup/
+
+# Archives and generated artifacts
+*.zip
+*.7z
+*.rar
+
+# Additional test and temporary files
+sample_resumes/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Private keys and certificates
+*.pem
+*.key
