@@ -50,6 +50,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
+        "https://hire-flow-pied-one.vercel.app",
         "http://localhost:5173",
         "http://localhost:5174",
     ],
