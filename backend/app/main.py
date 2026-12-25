@@ -1,4 +1,6 @@
+import logging
 
+logger = logging.getLogger(__name__)
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -100,12 +102,12 @@ def database_health_check():
             "message": "Database connection successful"
         }
 
-    except SQLAlchemyError:
-        raise HTTPException(
-            status_code=503,
-            detail="Database connection failed"
-        )
-
+    except SQLAlchemyError as e:
+        print("DATABASE ERROR:", repr(e), flush=True)
+    raise HTTPException(
+        status_code=503,
+        detail="Database connection failed"
+    )
 
 # Register all API routers
 app.include_router(candidate_router)
