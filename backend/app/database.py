@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.orm import sessionmaker, Session
+from sqlalchemy.orm import sessionmaker
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -19,8 +19,21 @@ MYSQL_DATABASE = os.getenv("MYSQL_DATABASE")
 DB_HOST = os.getenv("DB_HOST", "127.0.0.1")
 DB_PORT = int(os.getenv("DB_PORT", "3307"))
 
-if not all([MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE]):
-    raise RuntimeError("Database credentials are missing from .env")
+required_vars = {
+    "MYSQL_USER": MYSQL_USER,
+    "MYSQL_PASSWORD": MYSQL_PASSWORD,
+    "MYSQL_DATABASE": MYSQL_DATABASE,
+}
+
+missing_vars = [
+    name for name, value in required_vars.items()
+    if not value or not value.strip()
+]
+
+if missing_vars:
+    raise RuntimeError(
+        f"Missing database environment variables: {', '.join(missing_vars)}"
+    )
 
 DATABASE_URL = URL.create(
     drivername="mysql+pymysql",
@@ -31,6 +44,14 @@ DATABASE_URL = URL.create(
     database=MYSQL_DATABASE
 )
 
+# Require verified TLS for TiDB Cloud.
+connect_args = {}
+
+if DB_PORT == 4000:
+    connect_args = {
+        "ssl_verify_cert": True,
+        "ssl_verify_identity": True,
+    }
 
 class Base(DeclarativeBase):
     pass
@@ -38,7 +59,9 @@ class Base(DeclarativeBase):
 
 engine = create_engine(
     DATABASE_URL,
-    pool_pre_ping=True
+    pool_pre_ping=True,
+    pool_recycle=300,
+    connect_args=connect_args
 )
 
 SessionLocal = sessionmaker(
