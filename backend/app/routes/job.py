@@ -15,7 +15,11 @@ from backend.app.schemas.job import (
 from backend.app.utils.security import get_current_user
 from backend.app.utils.permissions import check_job_access
 
-
+from sqlalchemy import select, text
+from backend.app.utils.security import (
+    get_current_user,
+    get_current_candidate
+)
 router = APIRouter(
     prefix="/jobs",
     tags=["Jobs"]
@@ -136,6 +140,96 @@ def get_jobs(
 
     return db.scalars(query).all()
 
+
+# ==========================================
+# CANDIDATE SAVED JOBS
+# ==========================================
+
+@router.get("/saved")
+def get_saved_jobs(
+    current_candidate=Depends(get_current_candidate),
+    db: Session = Depends(get_db)
+):
+    result = db.execute(
+        text("""
+            SELECT j.*
+            FROM jobs j
+            INNER JOIN saved_jobs s ON s.job_id = j.id
+            WHERE s.candidate_id = :candidate_id
+            ORDER BY s.saved_at DESC
+        """),
+        {"candidate_id": current_candidate.id}
+    )
+
+    return [dict(row) for row in result.mappings().all()]
+
+
+@router.post("/{job_id}/save", status_code=201)
+def save_job(
+    job_id: int,
+    current_candidate=Depends(get_current_candidate),
+    db: Session = Depends(get_db)
+):
+    job = db.get(Job, job_id)
+
+    if not job or job.status != "open":
+        raise HTTPException(404, "Open job not found")
+
+    existing = db.execute(
+        text("""
+            SELECT id FROM saved_jobs
+            WHERE candidate_id = :candidate_id
+            AND job_id = :job_id
+        """),
+        {
+            "candidate_id": current_candidate.id,
+            "job_id": job_id
+        }
+    ).first()
+
+    if existing:
+        return {"message": "Job is already saved"}
+
+    db.execute(
+        text("""
+            INSERT INTO saved_jobs (candidate_id, job_id)
+            VALUES (:candidate_id, :job_id)
+        """),
+        {
+            "candidate_id": current_candidate.id,
+            "job_id": job_id
+        }
+    )
+
+    db.commit()
+
+    return {"message": "Job saved successfully", "job_id": job_id}
+
+
+@router.delete("/{job_id}/save")
+def remove_saved_job(
+    job_id: int,
+    current_candidate=Depends(get_current_candidate),
+    db: Session = Depends(get_db)
+):
+    result = db.execute(
+        text("""
+            DELETE FROM saved_jobs
+            WHERE candidate_id = :candidate_id
+            AND job_id = :job_id
+        """),
+        {
+            "candidate_id": current_candidate.id,
+            "job_id": job_id
+        }
+    )
+
+    if result.rowcount == 0:
+        raise HTTPException(404, "Saved job not found")
+
+    db.commit()
+
+    return {"message": "Job removed from saved jobs"}
 
 @router.get("/{job_id}", response_model=JobResponse)
 def get_job(

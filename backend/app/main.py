@@ -9,6 +9,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.database import engine
 
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from fastapi import Depends
+from backend.app.database import get_db
 # Models
 from backend.app.models.recruiter import Recruiter
 from backend.app.models.candidate import Candidate
@@ -92,23 +96,25 @@ def about():
 
 # Database health check
 @app.get("/db-health")
-def database_health_check():
-    try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
+def db_health(db: Session = Depends(get_db)):
+    database = db.execute(
+        text("SELECT DATABASE()")
+    ).scalar()
 
-        return {
-            "status": "healthy",
-            "database": "MySQL",
-            "message": "Database connection successful"
-        }
+    job_count = db.execute(
+        text("SELECT COUNT(*) FROM jobs")
+    ).scalar()
 
-    except SQLAlchemyError as e:
-        print("DATABASE ERROR:", repr(e), flush=True)
-    raise HTTPException(
-        status_code=503,
-        detail="Database connection failed"
-    )
+    jobs = db.execute(
+        text("SELECT id, title, status FROM jobs ORDER BY id")
+    ).mappings().all()
+
+    return {
+        "status": "healthy",
+        "database": database,
+        "job_count": job_count,
+        "jobs": [dict(job) for job in jobs]
+    }
 
 # Register all API routers
 app.include_router(candidate_router)
