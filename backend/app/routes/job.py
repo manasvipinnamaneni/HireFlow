@@ -97,6 +97,9 @@ def get_jobs(
 ):
 
     query = select(Job)
+    print("DEBUG USER ROLE:", user.role)
+    print("DEBUG USER ID:", user.id)
+    print("DEBUG OPEN JOB COUNT:", db.query(Job).filter(Job.status == "open").count())    
 
     if user.role == "candidate":
         query = query.where(Job.status == "open")
