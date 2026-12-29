@@ -13,6 +13,7 @@ import {
   CalendarDays,
   Trash2,
   RotateCcw,
+  Download,
 } from "lucide-react";
 
 import api from "../services/api";
@@ -96,7 +97,74 @@ export default function Applications() {
 
   const [selectedApplication, setSelectedApplication] = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
+const [reportAvailable, setReportAvailable] = useState(false);
+const [checkingReport, setCheckingReport] = useState(false);
+const [downloadingReport, setDownloadingReport] = useState(false);
+const [reportMessage, setReportMessage] = useState("");
+const openApplicationDetails = async (app) => {
+  setSelectedApplication(app);
+  setReportAvailable(false);
+  setReportMessage("");
 
+  if (role !== "recruiter" && role !== "admin") return;
+
+  setCheckingReport(true);
+
+  try {
+    await api.get(
+      `/candidate-evaluations/applications/${app.id}`
+    );
+
+    setReportAvailable(true);
+  } catch (err) {
+    setReportAvailable(false);
+
+    setReportMessage(
+      err.response?.data?.detail ||
+      "Evaluation is not available. Please ensure the resume has been parsed."
+    );
+  } finally {
+    setCheckingReport(false);
+  }
+};
+
+const downloadEvaluationReport = async (applicationId) => {
+  setDownloadingReport(true);
+  setReportMessage("");
+
+  try {
+    const response = await api.get(
+      `/candidate-evaluations/applications/${applicationId}/report`,
+      { responseType: "blob" }
+    );
+
+    const blob = new Blob(
+      [response.data],
+      { type: "application/pdf" }
+    );
+
+    const url = window.URL.createObjectURL(blob);
+
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `HireFlow_Evaluation_${applicationId}.pdf`;
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    window.setTimeout(() => {
+      window.URL.revokeObjectURL(url);
+    }, 1000);
+
+  } catch (err) {
+    setReportMessage(
+      "Unable to download the evaluation report. Please try again."
+    );
+  } finally {
+    setDownloadingReport(false);
+  }
+};
   const loadApplications = useCallback(async (currentRole) => {
     setLoading(true);
     setError("");
@@ -564,12 +632,12 @@ export default function Applications() {
 
                       <td className="p-4">
                         <button
-                          onClick={() => setSelectedApplication(app)}
-                          className="flex items-center gap-2 text-indigo-600 hover:text-indigo-800 font-medium"
-                        >
-                          <Eye size={17} />
-                          View
-                        </button>
+  onClick={() => openApplicationDetails(app)}
+  className="flex items-center gap-2 text-indigo-600 hover:text-indigo-800 font-medium"
+>
+  <Eye size={17} />
+  View
+</button>
                       </td>
                     </tr>
                   ))}
@@ -626,7 +694,49 @@ export default function Applications() {
                     {selectedApplication.job_title}
                   </p>
                 </div>
+                {/* CANDIDATE EVALUATION REPORT */}
+{(isRecruiter || isAdmin) && (
+  <div className="border border-indigo-100 bg-indigo-50 rounded-xl p-4">
+    <div className="flex items-center gap-2 mb-3">
+      <FileText className="text-indigo-600" size={20} />
 
+      <h3 className="font-semibold text-slate-800">
+        AI Candidate Evaluation
+      </h3>
+    </div>
+
+    {checkingReport ? (
+      <p className="text-sm text-indigo-600">
+        Checking evaluation availability...
+      </p>
+    ) : reportAvailable ? (
+      <>
+        <p className="text-sm text-green-700 mb-3">
+          Candidate evaluation is available.
+        </p>
+
+        <button
+          onClick={() =>
+            downloadEvaluationReport(selectedApplication.id)
+          }
+          disabled={downloadingReport}
+          className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl py-3 font-semibold disabled:opacity-50"
+        >
+          <Download size={18} />
+
+          {downloadingReport
+            ? "Downloading Report..."
+            : "Download Evaluation Report"}
+        </button>
+      </>
+    ) : (
+      <p className="text-sm text-slate-600">
+        {reportMessage ||
+          "Evaluation is not available yet. Parse the candidate's resume first."}
+      </p>
+    )}
+  </div>
+)}
                 {!isCandidate && (
                   <a
                     href={`/applicants/${selectedApplication.id}`}

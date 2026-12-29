@@ -1,22 +1,19 @@
+
 from io import BytesIO
-from decimal import Decimal
 from datetime import datetime
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
-
 from reportlab.platypus import (
     SimpleDocTemplate,
     Paragraph,
     Spacer,
     Table,
     TableStyle,
-    PageBreak,
-    KeepTogether
 )
 
 from sqlalchemy.orm import Session
@@ -30,13 +27,14 @@ from backend.app.models.evaluation import Evaluation
 from backend.app.models.interview import Interview
 from backend.app.models.interview_feedback import InterviewFeedback
 
+from backend.app.services.job_matching import evaluate_candidate
+
 
 # =====================================================
 # 1. HELPER FUNCTIONS
 # =====================================================
 
 def safe_number(value):
-
     if value is None:
         return 0.0
 
@@ -44,11 +42,50 @@ def safe_number(value):
 
 
 def safe_text(value):
-
-    if value is None:
+    if value is None or value == "":
         return "Not available"
 
     return str(value)
+
+
+def as_list(value):
+    if value is None:
+        return []
+
+    if isinstance(value, list):
+        return value
+
+    if isinstance(value, str):
+        return [value]
+
+    return []
+
+
+def clean_skills(skills):
+    result = []
+
+    for skill in as_list(skills):
+        if isinstance(skill, str) and skill.strip():
+            result.append(skill.strip())
+
+    return result
+
+
+def unique_items(items):
+    result = []
+    seen = set()
+
+    for item in items:
+        if not item:
+            continue
+
+        value = str(item).strip()
+
+        if value and value.lower() not in seen:
+            seen.add(value.lower())
+            result.append(value)
+
+    return result
 
 
 # =====================================================
@@ -62,7 +99,6 @@ def fetch_candidate_data(application_id: int, db: Session):
     ).first()
 
     if not application:
-
         return None
 
     candidate = db.query(Candidate).filter(
@@ -74,10 +110,7 @@ def fetch_candidate_data(application_id: int, db: Session):
     ).first()
 
     if not candidate or not job:
-
         return None
-
-    # Latest parsed resume
 
     parsed_resume = (
         db.query(ParsedResume)
@@ -94,13 +127,9 @@ def fetch_candidate_data(application_id: int, db: Session):
         .first()
     )
 
-    # Existing job matching evaluation
-
     matching_evaluation = db.query(Evaluation).filter(
         Evaluation.application_id == application_id
     ).first()
-
-    # Fetch interviews
 
     interviews = db.query(Interview).filter(
         Interview.application_id == application_id
@@ -110,12 +139,9 @@ def fetch_candidate_data(application_id: int, db: Session):
         interview.id for interview in interviews
     ]
 
-    # Fetch feedback for all interviews
-
     feedback_records = []
 
     if interview_ids:
-
         feedback_records = db.query(
             InterviewFeedback
         ).filter(
@@ -140,7 +166,6 @@ def fetch_candidate_data(application_id: int, db: Session):
 def analyze_interviews(feedback_records):
 
     if not feedback_records:
-
         return {
             "feedback_available": False,
             "technical_score": None,
@@ -154,17 +179,12 @@ def analyze_interviews(feedback_records):
         }
 
     technical_scores = []
-
     communication_scores = []
-
     problem_solving_scores = []
 
     strengths = []
-
     weaknesses = []
-
     comments = []
-
     recommendations = []
 
     for feedback in feedback_records:
@@ -197,21 +217,17 @@ def analyze_interviews(feedback_records):
             recommendations.append(feedback.recommendation)
 
     def average(values):
-
         if not values:
             return None
 
         return round(sum(values) / len(values), 2)
 
     technical = average(technical_scores)
-
     communication = average(communication_scores)
-
     problem_solving = average(problem_solving_scores)
 
     available_scores = [
-        score
-        for score in [
+        score for score in [
             technical,
             communication,
             problem_solving
@@ -219,14 +235,12 @@ def analyze_interviews(feedback_records):
         if score is not None
     ]
 
-    overall = average(available_scores)
-
     return {
         "feedback_available": True,
         "technical_score": technical,
         "communication_score": communication,
         "problem_solving_score": problem_solving,
-        "overall_interview_score": overall,
+        "overall_interview_score": average(available_scores),
         "strengths": strengths,
         "weaknesses": weaknesses,
         "comments": comments,
@@ -235,18 +249,14 @@ def analyze_interviews(feedback_records):
 
 
 # =====================================================
-# 4. GENERATE OVERALL CANDIDATE EVALUATION
+# 4. GENERATE CANDIDATE EVALUATION
 # =====================================================
 
 def generate_candidate_evaluation(data):
 
     candidate = data["candidate"]
-
     job = data["job"]
-
     parsed_resume = data["parsed_resume"]
-
-    matching = data["matching_evaluation"]
 
     feedback = analyze_interviews(
         data["feedback_records"]
@@ -258,13 +268,21 @@ def generate_candidate_evaluation(data):
 
     if parsed_resume:
 
-        skills = parsed_resume.skills or []
+        skills = clean_skills(
+            parsed_resume.skills
+        )
 
-        education = parsed_resume.education or []
+        education = as_list(
+            parsed_resume.education
+        )
 
-        experience = parsed_resume.experience or []
+        experience = as_list(
+            parsed_resume.experience
+        )
 
-        projects = parsed_resume.projects or []
+        projects = as_list(
+            parsed_resume.projects
+        )
 
         total_experience = safe_number(
             parsed_resume.total_experience_years
@@ -272,28 +290,76 @@ def generate_candidate_evaluation(data):
 
     else:
 
-        skills = []
+        skills = clean_skills(
+            getattr(candidate, "skills", [])
+        )
 
-        education = []
+        education = as_list(
+            getattr(candidate, "education", [])
+        )
 
-        experience = []
+        experience = as_list(
+            getattr(candidate, "experience", [])
+        )
 
-        projects = []
+        projects = as_list(
+            getattr(candidate, "projects", [])
+        )
 
         total_experience = 0.0
 
     # ---------------------------------------------
-    # Job matching information
+    # ACTUAL JOB MATCHING
     # ---------------------------------------------
+    # Previously this code only read an existing
+    # Evaluation record.
+    #
+    # Now it calculates the match directly from
+    # the current resume and job information.
 
-    if matching:
+    matching_result = None
+
+    if parsed_resume:
+
+        matching_result = evaluate_candidate(
+            job,
+            parsed_resume
+        )
+
+    # Use database evaluation only as fallback
+    # when automatic calculation cannot run.
+
+    matching = data.get("matching_evaluation")
+
+    if matching_result:
+
+        job_match_score = safe_number(
+            matching_result["match_score"]
+        )
+
+        matched_skills = matching_result[
+            "skills_matched"
+        ]
+
+        missing_skills = matching_result[
+            "missing_skills"
+        ]
+
+        experience_analysis = matching_result[
+            "experience_analysis"
+        ]
+
+        matching_summary = matching_result[
+            "ai_summary"
+        ]
+
+    elif matching:
 
         job_match_score = safe_number(
             matching.match_score
         )
 
         matched_skills = matching.skills_matched or []
-
         missing_skills = matching.missing_skills or []
 
         experience_analysis = (
@@ -309,93 +375,198 @@ def generate_candidate_evaluation(data):
     else:
 
         job_match_score = None
-
         matched_skills = []
-
         missing_skills = []
 
         experience_analysis = (
-            "Job matching has not been performed."
+            "Resume parsing or job matching is unavailable."
         )
 
         matching_summary = (
-            "Run job matching before generating a complete evaluation."
+            "A complete compatibility calculation could not be performed."
         )
 
     # ---------------------------------------------
-    # Overall score
+    # Candidate strengths and improvement areas
     # ---------------------------------------------
 
-    interview_score = feedback["overall_interview_score"]
+    strengths = []
 
-    if job_match_score is None:
+    improvement_areas = []
 
-        overall_score = None
+    matched_skills = unique_items(matched_skills)
+    missing_skills = unique_items(missing_skills)
 
-    elif interview_score is not None:
+    if matched_skills:
 
-        overall_score = (
-            job_match_score * 0.60
-            + interview_score * 0.40
+        strengths.append(
+            "Demonstrates relevant technical skills: "
+            + ", ".join(matched_skills)
         )
+
+    if projects:
+
+        strengths.append(
+            f"Has {len(projects)} documented project or project entries."
+        )
+
+    if education:
+
+        strengths.append(
+            "Educational background is available for recruiter review."
+        )
+
+    if total_experience > 0:
+
+        strengths.append(
+            f"Resume parser detected {total_experience} years of experience."
+        )
+
+    if missing_skills:
+
+        improvement_areas.append(
+            "Required skills not identified in the parsed resume: "
+            + ", ".join(missing_skills)
+        )
+
+    minimum_experience = safe_number(
+        getattr(job, "experience_min", 0)
+    )
+
+    maximum_experience = getattr(
+        job, "experience_max", None
+    )
+
+    if total_experience < minimum_experience:
+
+        improvement_areas.append(
+            f"Detected experience of {total_experience} years "
+            f"is below the minimum requirement of "
+            f"{minimum_experience} years."
+        )
+
+    if not experience:
+
+        improvement_areas.append(
+            "Detailed professional employment history is not available."
+        )
+
+    # ---------------------------------------------
+    # Overall evaluation
+    # ---------------------------------------------
+
+    interview_score = feedback[
+        "overall_interview_score"
+    ]
+
+    if job_match_score is not None:
+
+        if interview_score is not None:
+
+            overall_score = (
+                job_match_score * 0.60
+                + interview_score * 0.40
+            )
+
+        else:
+
+            overall_score = job_match_score
 
     else:
 
-        # Provisional score when interview feedback
-        # is unavailable.
-
-        overall_score = job_match_score
+        overall_score = None
 
     if overall_score is None:
 
         recommendation = "Insufficient Data"
-
         evaluation_status = "incomplete"
+
+        conclusion = (
+            "A reliable hiring recommendation cannot be generated "
+            "because the resume-based job compatibility calculation "
+            "is unavailable."
+        )
 
     elif overall_score >= 85:
 
-        recommendation = "Strong Hire"
-
+        recommendation = "Strongly Recommended"
         evaluation_status = "completed"
+
+        conclusion = (
+            "The candidate demonstrates strong compatibility "
+            "with the job requirements. The available resume "
+            "evidence supports progressing the candidate to "
+            "the next recruitment stage."
+        )
 
     elif overall_score >= 70:
 
-        recommendation = "Hire"
-
+        recommendation = "Recommended"
         evaluation_status = "completed"
+
+        conclusion = (
+            "The candidate demonstrates good compatibility "
+            "with the role. The recruiter should consider "
+            "shortlisting the candidate and validating "
+            "technical capabilities during the interview."
+        )
 
     elif overall_score >= 50:
 
-        recommendation = "Hold"
-
+        recommendation = "Consider"
         evaluation_status = "completed"
+
+        conclusion = (
+            "The candidate demonstrates partial compatibility "
+            "with the role. Review the missing skills and "
+            "validate relevant experience before proceeding."
+        )
 
     else:
 
-        recommendation = "No Hire"
-
+        recommendation = "Not Recommended"
         evaluation_status = "completed"
 
+        conclusion = (
+            "The available resume evidence indicates limited "
+            "compatibility with the specified job requirements. "
+            "The recruiter should review the identified gaps "
+            "before making a decision."
+        )
+
     # ---------------------------------------------
-    # Explanation
+    # Score explanation
     # ---------------------------------------------
 
     if interview_score is None:
 
         score_explanation = (
-            "Provisional evaluation: interview feedback "
-            "is not available. The score currently reflects "
-            "job compatibility only."
+            "This is a provisional resume-based evaluation. "
+            "The score reflects job compatibility calculated "
+            "from skills, experience and resume relevance. "
+            "Interview performance has not yet been included."
         )
 
     else:
 
         score_explanation = (
-            "Final evaluation combines job compatibility "
+            "The overall score combines job compatibility "
             "(60%) and interview performance (40%)."
         )
 
+    if job_match_score is not None and interview_score is None:
+
+        score_explanation += (
+            f" Resume-based compatibility score: "
+            f"{round(job_match_score, 2)}/100."
+        )
+
+    # ---------------------------------------------
+    # Return complete report data
+    # ---------------------------------------------
+
     return {
+
         "candidate": {
             "id": candidate.id,
             "name": candidate.full_name,
@@ -408,7 +579,17 @@ def generate_candidate_evaluation(data):
             "id": job.id,
             "title": job.title,
             "department": job.department,
-            "location": job.location
+            "location": job.location,
+            "description": getattr(job, "description", ""),
+            "required_skills": getattr(
+                job, "required_skills", []
+            ),
+            "experience_min": getattr(
+                job, "experience_min", 0
+            ),
+            "experience_max": getattr(
+                job, "experience_max", None
+            )
         },
 
         "application": {
@@ -427,12 +608,17 @@ def generate_candidate_evaluation(data):
         },
 
         "job_matching": {
-            "available": matching is not None,
+            "available": job_match_score is not None,
             "match_score": job_match_score,
             "matched_skills": matched_skills,
             "missing_skills": missing_skills,
             "experience_analysis": experience_analysis,
             "summary": matching_summary
+        },
+
+        "candidate_insights": {
+            "strengths": strengths,
+            "improvement_areas": improvement_areas
         },
 
         "interview_analysis": {
@@ -448,7 +634,8 @@ def generate_candidate_evaluation(data):
             ),
             "recommendation": recommendation,
             "status": evaluation_status,
-            "score_explanation": score_explanation
+            "score_explanation": score_explanation,
+            "conclusion": conclusion
         }
     }
 
@@ -507,26 +694,46 @@ def generate_pdf_report(report):
     story = []
 
     candidate = report["candidate"]
-
     job = report["job"]
-
     matching = report["job_matching"]
-
     interview = report["interview_analysis"]
-
     overall = report["overall_evaluation"]
-
     resume = report["resume_analysis"]
+    insights = report["candidate_insights"]
 
-    # ---------------------------------------------
+    def add_paragraph(value, style="SmallText"):
+        story.append(
+            Paragraph(
+                escape(str(value)).replace("\n", "<br/>"),
+                styles[style]
+            )
+        )
+
+    def add_bullet_section(title, items):
+
+        story.append(
+            Paragraph(
+                f"<b>{escape(title)}:</b>",
+                styles["SmallText"]
+            )
+        )
+
+        if items:
+
+            for item in items:
+
+                add_paragraph("• " + str(item))
+
+        else:
+
+            add_paragraph("No information available.")
+
+        story.append(Spacer(1, 4))
+
     # Title
-    # ---------------------------------------------
 
     story.append(
-        Paragraph(
-            "HIREFLOW",
-            styles["ReportTitle"]
-        )
+        Paragraph("HIREFLOW", styles["ReportTitle"])
     )
 
     story.append(
@@ -536,18 +743,13 @@ def generate_pdf_report(report):
         )
     )
 
-    story.append(
-        Paragraph(
-            f"Generated on: {datetime.now().strftime('%d %B %Y, %I:%M %p')}",
-            styles["SmallText"]
-        )
+    add_paragraph(
+        f"Generated on: {datetime.now().strftime('%d %B %Y, %I:%M %p')}"
     )
 
     story.append(Spacer(1, 15))
 
-    # ---------------------------------------------
-    # Candidate details
-    # ---------------------------------------------
+    # Candidate profile
 
     story.append(
         Paragraph(
@@ -582,9 +784,7 @@ def generate_pdf_report(report):
 
     story.append(table)
 
-    # ---------------------------------------------
-    # Overall recommendation
-    # ---------------------------------------------
+    # Overall evaluation
 
     story.append(
         Paragraph(
@@ -595,14 +795,11 @@ def generate_pdf_report(report):
 
     score = overall["overall_score"]
 
-    score_text = (
-        f"{score}/100"
-        if score is not None
-        else "Not available"
-    )
-
     overall_data = [
-        ["Overall Score", score_text],
+        [
+            "Overall Score",
+            f"{score}/100" if score is not None else "Not available"
+        ],
         ["Recommendation", overall["recommendation"]],
         ["Evaluation Status", overall["status"]]
     ]
@@ -622,16 +819,9 @@ def generate_pdf_report(report):
 
     story.append(table)
 
-    story.append(
-        Paragraph(
-            escape(overall["score_explanation"]),
-            styles["SmallText"]
-        )
-    )
+    add_paragraph(overall["score_explanation"])
 
-    # ---------------------------------------------
     # Resume analysis
-    # ---------------------------------------------
 
     story.append(
         Paragraph(
@@ -640,55 +830,23 @@ def generate_pdf_report(report):
         )
     )
 
-    story.append(
-        Paragraph(
-            f"Resume available: {resume['available']}",
-            styles["BodyText"]
-        )
+    add_paragraph(
+        f"Resume available: {resume['available']}"
     )
 
-    story.append(
-        Paragraph(
-            f"Total experience: {resume['total_experience_years']} years",
-            styles["BodyText"]
-        )
+    add_paragraph(
+        f"Total experience: {resume['total_experience_years']} years"
     )
 
-    story.append(
-        Paragraph(
-            "<b>Skills:</b> "
-            + escape(", ".join(resume["skills"]) or "Not available"),
-            styles["SmallText"]
-        )
+    add_paragraph(
+        "Skills: " + ", ".join(resume["skills"])
     )
 
-    story.append(
-        Paragraph(
-            "<b>Education:</b> "
-            + escape(str(resume["education"])),
-            styles["SmallText"]
-        )
-    )
+    add_bullet_section("Education", resume["education"])
+    add_bullet_section("Experience", resume["experience"])
+    add_bullet_section("Projects", resume["projects"])
 
-    story.append(
-        Paragraph(
-            "<b>Experience:</b> "
-            + escape(str(resume["experience"])),
-            styles["SmallText"]
-        )
-    )
-
-    story.append(
-        Paragraph(
-            "<b>Projects:</b> "
-            + escape(str(resume["projects"])),
-            styles["SmallText"]
-        )
-    )
-
-    # ---------------------------------------------
-    # Job matching
-    # ---------------------------------------------
+    # Job compatibility
 
     story.append(
         Paragraph(
@@ -697,45 +855,61 @@ def generate_pdf_report(report):
         )
     )
 
-    story.append(
-        Paragraph(
-            f"Job match score: "
-            f"{matching['match_score'] if matching['match_score'] is not None else 'Not available'}",
-            styles["BodyText"]
+    match_score = matching["match_score"]
+
+    add_paragraph(
+        "Job match score: "
+        + (
+            f"{match_score}/100"
+            if match_score is not None
+            else "Not available"
         )
     )
 
+    add_paragraph(
+        "Matched skills: "
+        + ", ".join(matching["matched_skills"])
+    )
+
+    add_paragraph(
+        "Missing skills: "
+        + ", ".join(matching["missing_skills"])
+    )
+
+    add_paragraph(
+        "Experience analysis: "
+        + matching["experience_analysis"]
+    )
+
+    add_paragraph(
+        "Matching summary: "
+        + matching["summary"]
+    )
+
+    # Candidate insights
+
     story.append(
         Paragraph(
-            "<b>Matched Skills:</b> "
-            + escape(", ".join(matching["matched_skills"]) or "None"),
-            styles["SmallText"]
+            "5. Candidate Strengths and Improvement Areas",
+            styles["SectionHeading"]
         )
     )
 
-    story.append(
-        Paragraph(
-            "<b>Missing Skills:</b> "
-            + escape(", ".join(matching["missing_skills"]) or "None"),
-            styles["SmallText"]
-        )
+    add_bullet_section(
+        "Strengths",
+        insights["strengths"]
     )
 
-    story.append(
-        Paragraph(
-            "<b>Experience Analysis:</b> "
-            + escape(safe_text(matching["experience_analysis"])),
-            styles["SmallText"]
-        )
+    add_bullet_section(
+        "Areas requiring attention",
+        insights["improvement_areas"]
     )
 
-    # ---------------------------------------------
-    # Interview analysis
-    # ---------------------------------------------
+    # Interview performance
 
     story.append(
         Paragraph(
-            "5. Interview Performance",
+            "6. Interview Performance",
             styles["SectionHeading"]
         )
     )
@@ -764,84 +938,70 @@ def generate_pdf_report(report):
 
     story.append(table)
 
-    for title, key in [
-        ("Strengths", "strengths"),
-        ("Weaknesses", "weaknesses"),
-        ("Interviewer Comments", "comments"),
-        ("Interviewer Recommendations", "recommendations")
-    ]:
+    if not interview["feedback_available"]:
 
-        story.append(
-            Paragraph(
-                f"<b>{title}:</b>",
-                styles["SmallText"]
-            )
+        add_paragraph(
+            "Interview feedback has not yet been recorded. "
+            "Interview scoring is pending and has not reduced "
+            "the provisional resume-based score."
         )
 
-        values = interview[key]
+    else:
 
-        if values:
+        add_bullet_section(
+            "Interview strengths",
+            interview["strengths"]
+        )
 
-            for value in values:
+        add_bullet_section(
+            "Interview weaknesses",
+            interview["weaknesses"]
+        )
 
-                story.append(
-                    Paragraph(
-                        "- " + escape(str(value)),
-                        styles["SmallText"]
-                    )
-                )
+        add_bullet_section(
+            "Interviewer comments",
+            interview["comments"]
+        )
 
-        else:
+        add_bullet_section(
+            "Interviewer recommendations",
+            interview["recommendations"]
+        )
 
-            story.append(
-                Paragraph(
-                    "Not available",
-                    styles["SmallText"]
-                )
-            )
-
-        story.append(Spacer(1, 4))
-
-    # ---------------------------------------------
-    # Final summary
-    # ---------------------------------------------
+    # Final recommendation
 
     story.append(
         Paragraph(
-            "6. Final Hiring Recommendation",
+            "7. Final Hiring Recommendation",
             styles["SectionHeading"]
         )
     )
 
-    story.append(
-        Paragraph(
-            f"<b>Recommendation: "
-            f"{escape(overall['recommendation'])}</b>",
-            styles["Heading3"]
-        )
+    add_paragraph(
+        "Recommendation: " + overall["recommendation"],
+        "Heading3"
     )
 
-    story.append(
-        Paragraph(
-            "This report is generated using structured resume "
-            "information, job compatibility analysis, and "
-            "recorded interview feedback. It is intended to "
-            "support recruiter decision-making and should not "
-            "replace human review.",
-            styles["SmallText"]
-        )
+    add_paragraph(
+        "Evaluation conclusion: "
+        + overall["conclusion"]
     )
 
-    # ---------------------------------------------
+    add_paragraph(
+        "This is a decision-support assessment based on "
+        "available structured candidate and job information. "
+        "The recruiter must validate the resume details, "
+        "experience and technical capabilities before making "
+        "a final hiring decision."
+    )
+
     # Footer
-    # ---------------------------------------------
 
     def add_footer(canvas, doc):
 
         canvas.saveState()
 
         canvas.setFont("Helvetica", 8)
-
         canvas.setFillColor(colors.grey)
 
         canvas.drawString(
