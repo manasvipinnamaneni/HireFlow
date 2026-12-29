@@ -797,13 +797,20 @@ def generate_candidate_evaluation(data):
     }
 
 
+
 # ---------------------------------------------------------
-# PDF HELPERS
+# PROFESSIONAL PDF REPORT - CORPORATE CANDIDATE REPORT UI
 # ---------------------------------------------------------
 
-def pdf_text(value):
+def pdf_text(value, fallback="Not provided"):
+    """Escape text safely for ReportLab Paragraph."""
+    if value is None or value == "":
+        value = fallback
 
-    value = display_value(value)
+    if isinstance(value, (dict, list)):
+        value = clean_text(value)
+
+    value = str(value)
 
     return (
         value.replace("&", "&amp;")
@@ -813,57 +820,256 @@ def pdf_text(value):
     )
 
 
-def make_bullet_list(items, styles):
+def report_date(value):
+    if not value:
+        return "Not provided"
 
+    if isinstance(value, datetime):
+        return value.strftime("%d %B %Y")
+
+    return str(value)
+
+
+def make_report_styles():
+    styles = getSampleStyleSheet()
+
+    styles.add(ParagraphStyle(
+        name="ReportBrand",
+        fontName="Helvetica-Bold",
+        fontSize=17,
+        leading=20,
+        textColor=colors.HexColor("#172554"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="ReportSubtitle",
+        fontName="Helvetica",
+        fontSize=7.5,
+        leading=10,
+        textColor=colors.HexColor("#64748B"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="CandidateName",
+        fontName="Helvetica-Bold",
+        fontSize=19,
+        leading=23,
+        textColor=colors.HexColor("#172554"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="CandidateRole",
+        fontName="Helvetica",
+        fontSize=9,
+        leading=13,
+        textColor=colors.HexColor("#475569"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="SectionHeading",
+        fontName="Helvetica-Bold",
+        fontSize=11,
+        leading=15,
+        textColor=colors.HexColor("#172554"),
+        spaceBefore=8,
+        spaceAfter=6,
+    ))
+
+    styles.add(ParagraphStyle(
+        name="BodyReport",
+        fontName="Helvetica",
+        fontSize=8.3,
+        leading=12,
+        textColor=colors.HexColor("#334155"),
+        spaceAfter=4,
+    ))
+
+    styles.add(ParagraphStyle(
+        name="SmallReport",
+        fontName="Helvetica",
+        fontSize=7,
+        leading=9,
+        textColor=colors.HexColor("#64748B"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="TableHeader",
+        fontName="Helvetica-Bold",
+        fontSize=7,
+        leading=9,
+        textColor=colors.white,
+    ))
+
+    styles.add(ParagraphStyle(
+        name="TableCell",
+        fontName="Helvetica",
+        fontSize=7.5,
+        leading=10,
+        textColor=colors.HexColor("#334155"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="TableCellBold",
+        fontName="Helvetica-Bold",
+        fontSize=7.5,
+        leading=10,
+        textColor=colors.HexColor("#172554"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="ScoreLarge",
+        fontName="Helvetica-Bold",
+        fontSize=25,
+        leading=29,
+        textColor=colors.HexColor("#172554"),
+        alignment=TA_CENTER,
+    ))
+
+    styles.add(ParagraphStyle(
+        name="Recommendation",
+        fontName="Helvetica-Bold",
+        fontSize=12,
+        leading=16,
+        textColor=colors.HexColor("#166534"),
+    ))
+
+    styles.add(ParagraphStyle(
+        name="WhiteSmall",
+        fontName="Helvetica-Bold",
+        fontSize=7,
+        leading=9,
+        textColor=colors.white,
+    ))
+
+    return styles
+
+
+def report_section(title, styles, subtitle=None):
+    result = [
+        Spacer(1, 5 * mm),
+        Paragraph(pdf_text(title), styles["SectionHeading"]),
+    ]
+
+    if subtitle:
+        result.append(
+            Paragraph(pdf_text(subtitle), styles["SmallReport"])
+        )
+
+    return result
+
+
+def report_bullets(items, styles):
     if not items:
         return [
-            Paragraph("No information provided.", styles["BodyText"])
+            Paragraph(
+                "No information provided.",
+                styles["BodyReport"]
+            )
         ]
 
-    return [
-        Paragraph(
-            "&#8226; " + pdf_text(item),
-            styles["BodyText"]
+    result = []
+
+    for item in items:
+        result.append(
+            Paragraph(
+                "&#8226;&nbsp; " + pdf_text(item),
+                styles["BodyReport"]
+            )
         )
-        for item in items
+
+    return result
+
+
+def report_entry_text(item, styles):
+    """Render structured resume entries without losing their fields."""
+
+    if not isinstance(item, dict):
+        return Paragraph(
+            pdf_text(item),
+            styles["BodyReport"]
+        )
+
+    preferred_fields = [
+        ("title", "Title"),
+        ("degree", "Degree"),
+        ("qualification", "Qualification"),
+        ("institution", "Institution"),
+        ("university", "University"),
+        ("company", "Company"),
+        ("organization", "Organization"),
+        ("role", "Role"),
+        ("position", "Position"),
+        ("duration", "Duration"),
+        ("start_date", "Start date"),
+        ("end_date", "End date"),
+        ("location", "Location"),
+        ("description", "Description"),
+        ("details", "Details"),
+        ("technologies", "Technologies"),
+        ("skills", "Skills"),
+        ("grade", "Grade"),
+        ("percentage", "Percentage"),
     ]
 
+    parts = []
 
-def make_section(title, styles):
+    for field, label in preferred_fields:
+        value = item.get(field)
 
-    return [
-        Spacer(1, 5 * mm),
-        Paragraph(title, styles["SectionHeading"]),
-        Spacer(1, 2 * mm),
-    ]
+        if value is None or value == "":
+            continue
+
+        if isinstance(value, list):
+            value = ", ".join(clean_text(v) for v in value)
+
+        parts.append(
+            f"<b>{label}:</b> {pdf_text(value)}"
+        )
+
+    if not parts:
+        parts = [
+            f"<b>{pdf_text(key)}:</b> {pdf_text(value)}"
+            for key, value in item.items()
+            if value is not None and value != ""
+        ]
+
+    return Paragraph(
+        "<br/>".join(parts) if parts else "No details provided.",
+        styles["BodyReport"]
+    )
 
 
-def make_key_value_table(rows, styles):
+def report_entry_table(entries, styles):
+    """Compact cards for education, employment and projects."""
 
-    table_data = []
+    if not entries:
+        return Paragraph(
+            "No information provided.",
+            styles["BodyReport"]
+        )
 
-    for label, value in rows:
-        table_data.append([
+    rows = []
+
+    for index, entry in enumerate(entries, start=1):
+        rows.append([
             Paragraph(
-                f"<b>{pdf_text(label)}</b>",
-                styles["SmallText"]
+                f"<b>{index:02d}</b>",
+                styles["TableCellBold"]
             ),
-            Paragraph(
-                pdf_text(value),
-                styles["SmallText"]
-            ),
+            report_entry_text(entry, styles),
         ])
 
     table = Table(
-        table_data,
-        colWidths=[42 * mm, 125 * mm],
-        hAlign="LEFT",
+        rows,
+        colWidths=[12 * mm, 155 * mm],
+        repeatRows=0,
     )
 
     table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#EEF2FF")),
-        ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#312E81")),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#DCE3EF")),
+        ("BACKGROUND", (1, 0), (1, -1), colors.HexColor("#F8FAFC")),
+        ("BOX", (0, 0), (-1, -1), 0.4, colors.HexColor("#E2E8F0")),
+        ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 8),
         ("RIGHTPADDING", (0, 0), (-1, -1), 8),
@@ -874,73 +1080,225 @@ def make_key_value_table(rows, styles):
     return table
 
 
-def format_entry(item):
+def skill_rating(skill, matched):
+    """Display evidence-based skill status."""
 
-    if isinstance(item, dict):
+    if skill in matched:
+        return "Matched"
 
-        preferred_fields = [
-            "title",
-            "degree",
-            "qualification",
-            "institution",
-            "company",
-            "organization",
-            "role",
-            "position",
-            "duration",
-            "start_date",
-            "end_date",
-            "description",
-            "details",
-            "technologies",
-        ]
-
-        parts = []
-
-        for field in preferred_fields:
-            value = item.get(field)
-
-            if value:
-                parts.append(
-                    f"<b>{pdf_text(field.replace('_', ' ').title())}:</b> "
-                    f"{pdf_text(value)}"
-                )
-
-        if parts:
-            return "<br/>".join(parts)
-
-        return pdf_text(item)
-
-    return pdf_text(item)
+    return "Not evidenced"
 
 
-def add_entries(story, heading, entries, styles):
+def make_skill_table(matching, styles):
+    required = matching.get("required_skills") or []
+    matched = matching.get("skills_matched") or []
 
-    story.extend(make_section(heading, styles))
-
-    if not entries:
-        story.append(
-            Paragraph("No information provided.", styles["BodyText"])
+    if not required:
+        return Paragraph(
+            "No required skills were specified for this job.",
+            styles["BodyReport"]
         )
-        return
 
-    for index, entry in enumerate(entries, start=1):
+    rows = [[
+        Paragraph("REQUIRED SKILL", styles["TableHeader"]),
+        Paragraph("ASSESSMENT", styles["TableHeader"]),
+    ]]
 
-        story.append(
+    for skill in required:
+        is_matched = skill_rating(skill, matched) == "Matched"
+
+        status_color = (
+            "#15803D" if is_matched else "#B45309"
+        )
+
+        status_text = (
+            "Matched" if is_matched else "Not evidenced"
+        )
+
+        rows.append([
+            Paragraph(pdf_text(skill), styles["TableCell"]),
             Paragraph(
-                f"<b>{index}.</b> {format_entry(entry)}",
-                styles["BodyText"]
-            )
-        )
+                f'<font color="{status_color}"><b>{status_text}</b></font>',
+                styles["TableCell"]
+            ),
+        ])
 
-        story.append(Spacer(1, 2 * mm))
+    table = Table(
+        rows,
+        colWidths=[112 * mm, 55 * mm],
+        repeatRows=1,
+    )
+
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [
+            colors.white,
+            colors.HexColor("#F8FAFC"),
+        ]),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#E2E8F0")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+
+    return table
 
 
-# ---------------------------------------------------------
-# PROFESSIONAL PDF REPORT
-# ---------------------------------------------------------
+def make_overview_table(candidate, job, application, styles):
+    rows = [
+        ("Candidate", candidate.get("name")),
+        ("Email", candidate.get("email")),
+        ("Phone", candidate.get("phone")),
+        ("Location", candidate.get("location")),
+        ("Applied position", job.get("title")),
+        ("Department", job.get("department")),
+        ("Employment type", job.get("employment_type")),
+        ("Application ID", application.get("id")),
+        ("Application date", report_date(application.get("applied_at"))),
+        ("Application status", application.get("status")),
+    ]
+
+    data = []
+
+    for label, value in rows:
+        data.append([
+            Paragraph(f"<b>{pdf_text(label)}</b>", styles["TableCell"]),
+            Paragraph(pdf_text(value), styles["TableCell"]),
+        ])
+
+    table = Table(
+        data,
+        colWidths=[43 * mm, 124 * mm],
+    )
+
+    table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F5F9")),
+        ("GRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#E2E8F0")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+
+    return table
+
+
+def make_score_card(overall, matching, interview, styles):
+    score = number_value(overall.get("overall_score"))
+    recommendation = overall.get("recommendation", "Pending")
+
+    recommendation_colors = {
+        "Strong Hire": ("#DCFCE7", "#166534"),
+        "Hire": ("#DCFCE7", "#166534"),
+        "Hold": ("#FEF3C7", "#92400E"),
+        "No Hire": ("#FEE2E2", "#991B1B"),
+    }
+
+    bg, fg = recommendation_colors.get(
+        recommendation,
+        ("#E2E8F0", "#334155")
+    )
+
+    card = Table([
+        [
+            Paragraph(
+                f"{score:.1f}%",
+                styles["ScoreLarge"]
+            ),
+            Paragraph(
+                f'<font color="{fg}"><b>{pdf_text(recommendation)}</b></font>'
+                f"<br/><br/>"
+                f"<font color='#475569'>{pdf_text(overall.get('assessment_stage'))}</font>",
+                styles["BodyReport"]
+            ),
+        ]
+    ], colWidths=[52 * mm, 115 * mm])
+
+    card.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+        ("BACKGROUND", (1, 0), (1, 0), colors.HexColor(bg)),
+        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 12),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+    ]))
+
+    return card
+
+
+def add_report_header(canvas, document):
+    canvas.saveState()
+
+    page_width, page_height = A4
+
+    # Brand header
+    canvas.setFillColor(colors.HexColor("#172554"))
+    canvas.setFont("Helvetica-Bold", 15)
+    canvas.drawString(18 * mm, page_height - 15 * mm, "HIREFLOW")
+
+    canvas.setFillColor(colors.HexColor("#64748B"))
+    canvas.setFont("Helvetica", 7)
+    canvas.drawRightString(
+        page_width - 18 * mm,
+        page_height - 14 * mm,
+        "CONFIDENTIAL  |  CANDIDATE REPORT"
+    )
+
+    canvas.setStrokeColor(colors.HexColor("#CBD5E1"))
+    canvas.setLineWidth(0.6)
+    canvas.line(
+        18 * mm,
+        page_height - 19 * mm,
+        page_width - 18 * mm,
+        page_height - 19 * mm,
+    )
+
+    # Footer
+    canvas.setStrokeColor(colors.HexColor("#E2E8F0"))
+    canvas.line(
+        18 * mm,
+        13 * mm,
+        page_width - 18 * mm,
+        13 * mm,
+    )
+
+    canvas.setFont("Helvetica", 7)
+    canvas.setFillColor(colors.HexColor("#64748B"))
+
+    canvas.drawString(
+        18 * mm,
+        8 * mm,
+        "HireFlow | AI-assisted recruitment report"
+    )
+
+    canvas.drawRightString(
+        page_width - 18 * mm,
+        8 * mm,
+        f"Page {document.page}"
+    )
+
+    canvas.restoreState()
+
 
 def generate_pdf_report(report):
+    """
+    Generates a polished corporate candidate report.
+
+    Design characteristics:
+    - Minimal navy and slate visual palette
+    - Compact candidate profile header
+    - Structured candidate and vacancy information
+    - Highlighted recommendation and assessment score
+    - Required-skill evidence table
+    - Separate employment, education and project sections
+    - Interview and recruiter assessment
+    - Repeating header and footer
+    """
 
     buffer = BytesIO()
 
@@ -949,67 +1307,13 @@ def generate_pdf_report(report):
         pagesize=A4,
         rightMargin=18 * mm,
         leftMargin=18 * mm,
-        topMargin=18 * mm,
-        bottomMargin=18 * mm,
-        title="HireFlow AI Candidate Evaluation",
+        topMargin=25 * mm,
+        bottomMargin=20 * mm,
+        title="HireFlow Candidate Evaluation Report",
         author="HireFlow",
     )
 
-    styles = getSampleStyleSheet()
-
-    styles.add(ParagraphStyle(
-        name="ReportTitle",
-        parent=styles["Title"],
-        fontName="Helvetica-Bold",
-        fontSize=22,
-        leading=27,
-        textColor=colors.HexColor("#312E81"),
-        alignment=TA_CENTER,
-        spaceAfter=5 * mm,
-    ))
-
-    styles.add(ParagraphStyle(
-        name="Subtitle",
-        parent=styles["Normal"],
-        fontSize=9,
-        leading=13,
-        textColor=colors.HexColor("#64748B"),
-        alignment=TA_CENTER,
-    ))
-
-    styles.add(ParagraphStyle(
-        name="SectionHeading",
-        parent=styles["Heading2"],
-        fontName="Helvetica-Bold",
-        fontSize=12,
-        leading=16,
-        textColor=colors.HexColor("#3730A3"),
-        spaceBefore=4 * mm,
-        spaceAfter=2 * mm,
-        borderPadding=4,
-    ))
-
-    styles.add(ParagraphStyle(
-        name="Score",
-        parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=24,
-        leading=30,
-        textColor=colors.HexColor("#312E81"),
-        alignment=TA_CENTER,
-    ))
-
-    styles.add(ParagraphStyle(
-        name="SmallText",
-        parent=styles["BodyText"],
-        fontSize=8.5,
-        leading=12,
-    ))
-
-    styles["BodyText"].fontName = "Helvetica"
-    styles["BodyText"].fontSize = 9
-    styles["BodyText"].leading = 13
-    styles["BodyText"].spaceAfter = 3
+    styles = make_report_styles()
 
     candidate = report["candidate"]
     job = report["job"]
@@ -1021,322 +1325,466 @@ def generate_pdf_report(report):
 
     story = []
 
-    # Header
-    story.append(
-        Paragraph("HIREFLOW", styles["ReportTitle"])
-    )
-
-    story.append(
-        Paragraph(
-            "AI-ASSISTED CANDIDATE EVALUATION REPORT",
-            styles["Subtitle"]
-        )
-    )
-
-    story.append(Spacer(1, 8 * mm))
-
-    # Candidate and job details
-    story.extend(make_section("1. Candidate Overview", styles))
-
-    story.append(make_key_value_table([
-        ("Candidate", candidate["name"]),
-        ("Email", candidate["email"]),
-        ("Phone", candidate["phone"]),
-        ("Location", candidate["location"]),
-        ("Headline", candidate["headline"]),
-        ("Applied Position", job["title"]),
-        ("Department", job["department"]),
-        ("Application ID", application["id"]),
-        ("Application Status", application["status"]),
-        ("Application Date", application["applied_at"]),
-    ], styles))
-
-    # Overall assessment
-    story.extend(make_section("2. Overall Evaluation", styles))
-
-    score_table = Table([
-        [
-            Paragraph(
-                f"{overall['overall_score']:.1f}%",
-                styles["Score"]
-            ),
-            Paragraph(
-                f"<b>{pdf_text(overall['recommendation'])}</b><br/><br/>"
-                f"{pdf_text(overall['assessment_stage'])}",
-                styles["BodyText"]
-            ),
-        ]
-    ], colWidths=[55 * mm, 112 * mm])
-
-    score_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EEF2FF")),
-        ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#C7D2FE")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 10),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-        ("TOPPADDING", (0, 0), (-1, -1), 12),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
-    ]))
-
-    story.append(score_table)
+    # -----------------------------------------------------
+    # REPORT TITLE
+    # -----------------------------------------------------
 
     story.append(Spacer(1, 3 * mm))
 
     story.append(
         Paragraph(
-            f"<b>Job match:</b> {matching['match_score']:.1f}%"
-            f"&nbsp;&nbsp;&nbsp; "
-            f"<b>Interview score:</b> "
-            f"{interview['overall_score'] if interview['overall_score'] is not None else 'Not assessed'}",
-            styles["BodyText"]
+            "CANDIDATE EVALUATION",
+            styles["ReportBrand"]
         )
     )
 
     story.append(
         Paragraph(
-            "<b>Scoring source:</b> "
-            + pdf_text(matching["score_source"]),
-            styles["BodyText"]
+            "Professional profile and job compatibility assessment",
+            styles["ReportSubtitle"]
         )
     )
 
-    # Summary
-    story.extend(make_section("3. Professional Summary", styles))
+    story.append(Spacer(1, 5 * mm))
+
+    # -----------------------------------------------------
+    # CANDIDATE PROFILE HEADER
+    # -----------------------------------------------------
+
+    candidate_name = pdf_text(candidate.get("name"))
+    candidate_role = pdf_text(
+        candidate.get("headline") or job.get("title")
+    )
+
+    profile_details = (
+        f"<b>{candidate_role}</b><br/><br/>"
+        f"{pdf_text(candidate.get('location'))}<br/>"
+        f"{pdf_text(candidate.get('email'))}<br/>"
+        f"{pdf_text(candidate.get('phone'))}"
+    )
+
+    profile_table = Table([
+        [
+            Paragraph(
+                candidate_name,
+                styles["CandidateName"]
+            ),
+            Paragraph(
+                profile_details,
+                styles["CandidateRole"]
+            ),
+        ]
+    ], colWidths=[88 * mm, 79 * mm])
+
+    profile_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#CBD5E1")),
+        ("LINEBEFORE", (1, 0), (1, 0), 0.7, colors.HexColor("#CBD5E1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 11),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 11),
+        ("TOPPADDING", (0, 0), (-1, -1), 12),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
+    ]))
+
+    story.append(profile_table)
+
+    # -----------------------------------------------------
+    # CANDIDATE AND APPLICATION INFORMATION
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Candidate and Application Details",
+            styles
+        )
+    )
+
+    story.append(
+        make_overview_table(
+            candidate,
+            job,
+            application,
+            styles
+        )
+    )
+
+    # -----------------------------------------------------
+    # OVERALL ASSESSMENT
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Overall Assessment",
+            styles,
+            "Summary of the candidate's compatibility with the vacancy."
+        )
+    )
+
+    story.append(
+        make_score_card(
+            overall,
+            matching,
+            interview,
+            styles
+        )
+    )
+
+    story.append(Spacer(1, 3 * mm))
+
+    score_details = (
+        f"<b>Job match:</b> {matching['match_score']:.1f}%"
+        f"&nbsp;&nbsp;&nbsp;&nbsp;"
+        f"<b>Interview score:</b> "
+        f"{interview['overall_score'] if interview['overall_score'] is not None else 'Not assessed'}"
+        f"<br/>"
+        f"<b>Scoring basis:</b> {pdf_text(matching['score_source'])}"
+    )
+
+    story.append(
+        Paragraph(score_details, styles["BodyReport"])
+    )
+
+    # -----------------------------------------------------
+    # PROFESSIONAL SUMMARY
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Professional Summary",
+            styles
+        )
+    )
 
     story.append(
         Paragraph(
-            pdf_text(candidate["professional_summary"]),
-            styles["BodyText"]
+            pdf_text(candidate.get("professional_summary")),
+            styles["BodyReport"]
         )
     )
 
-    # Skills
-    story.extend(make_section("4. Skills Assessment", styles))
+    # -----------------------------------------------------
+    # CURRENT PROFILE / EXPERIENCE
+    # -----------------------------------------------------
 
-    story.append(
-        Paragraph(
-            "<b>Candidate skills:</b> "
-            + pdf_text(", ".join(resume["skills"])),
-            styles["BodyText"]
+    story.extend(
+        report_section(
+            "Experience Assessment",
+            styles
         )
     )
-
-    story.append(
-        Paragraph(
-            "<b>Required skills matched:</b> "
-            + pdf_text(", ".join(matching["skills_matched"])),
-            styles["BodyText"]
-        )
-    )
-
-    story.append(
-        Paragraph(
-            "<b>Required skills not evidenced:</b> "
-            + pdf_text(", ".join(matching["missing_skills"])),
-            styles["BodyText"]
-        )
-    )
-
-    # Experience
-    story.extend(make_section("5. Experience Assessment", styles))
 
     story.append(
         Paragraph(
             f"<b>Reported total experience:</b> "
-            f"{resume['total_experience_years']:g} years",
-            styles["BodyText"]
+            f"{number_value(resume.get('total_experience_years')):g} years",
+            styles["BodyReport"]
         )
     )
 
     story.append(
         Paragraph(
-            pdf_text(matching["experience_analysis"]),
-            styles["BodyText"]
+            pdf_text(matching.get("experience_analysis")),
+            styles["BodyReport"]
         )
     )
 
-    add_entries(
-        story,
-        "Professional Employment History",
-        resume["experience"],
-        styles,
+    story.append(
+        report_entry_table(
+            resume.get("experience") or [],
+            styles
+        )
     )
 
-    # Education and projects
-    add_entries(
-        story,
-        "6. Education",
-        resume["education"],
-        styles,
+    # -----------------------------------------------------
+    # SKILLS / ROLE FIT
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Role Fit and Required Skills",
+            styles,
+            "Comparison of the vacancy requirements against skills evidenced in the available candidate profile."
+        )
     )
 
-    add_entries(
-        story,
-        "7. Projects",
-        resume["projects"],
-        styles,
+    story.append(
+        make_skill_table(matching, styles)
     )
 
-    add_entries(
-        story,
-        "8. Certifications",
-        resume["certifications"],
-        styles,
+    story.append(Spacer(1, 3 * mm))
+
+    story.append(
+        Paragraph(
+            f"<b>Skill match:</b> "
+            f"{matching['skill_match_score'] if matching['skill_match_score'] is not None else 'Not assessed'}"
+            f"{'%' if matching['skill_match_score'] is not None else ''}",
+            styles["BodyReport"]
+        )
     )
 
-    add_entries(
-        story,
-        "9. Languages",
-        resume["languages"],
-        styles,
+    # -----------------------------------------------------
+    # EDUCATION
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Education",
+            styles
+        )
     )
 
-    # Interview
-    story.extend(make_section("10. Interview Assessment", styles))
+    story.append(
+        report_entry_table(
+            resume.get("education") or [],
+            styles
+        )
+    )
 
-    if interview["available"]:
+    # -----------------------------------------------------
+    # PROJECTS
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Projects and Practical Work",
+            styles
+        )
+    )
+
+    story.append(
+        report_entry_table(
+            resume.get("projects") or [],
+            styles
+        )
+    )
+
+    # -----------------------------------------------------
+    # CERTIFICATIONS
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Certifications and Professional Development",
+            styles
+        )
+    )
+
+    story.append(
+        report_entry_table(
+            resume.get("certifications") or [],
+            styles
+        )
+    )
+
+    # -----------------------------------------------------
+    # LANGUAGES
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Languages",
+            styles
+        )
+    )
+
+    story.extend(
+        report_bullets(
+            resume.get("languages") or [],
+            styles
+        )
+    )
+
+    # -----------------------------------------------------
+    # INTERVIEW ASSESSMENT
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Interview Assessment",
+            styles
+        )
+    )
+
+    if interview.get("available"):
+        interview_rows = [
+            ("Technical score", interview.get("technical_score")),
+            ("Communication score", interview.get("communication_score")),
+            ("Problem-solving score", interview.get("problem_solving_score")),
+            ("Overall interview score", interview.get("overall_score")),
+        ]
+
+        interview_data = []
+
+        for label, value in interview_rows:
+            interview_data.append([
+                Paragraph(
+                    f"<b>{pdf_text(label)}</b>",
+                    styles["TableCell"]
+                ),
+                Paragraph(
+                    pdf_text(value),
+                    styles["TableCell"]
+                ),
+            ])
+
+        interview_table = Table(
+            interview_data,
+            colWidths=[80 * mm, 87 * mm]
+        )
+
+        interview_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F5F9")),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#E2E8F0")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 8),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ]))
+
+        story.append(interview_table)
+
+        story.append(Spacer(1, 3 * mm))
 
         story.append(
-            make_key_value_table([
-                ("Technical", interview["technical_score"]),
-                ("Communication", interview["communication_score"]),
-                ("Problem Solving", interview["problem_solving_score"]),
-                ("Overall Interview", interview["overall_score"]),
-            ], styles)
+            Paragraph("<b>Identified strengths</b>", styles["BodyReport"])
         )
-
-        story.extend(make_bullet_list(
-            interview["strengths"],
-            styles
-        ))
+        story.extend(
+            report_bullets(interview.get("strengths"), styles)
+        )
 
         story.append(
-            Paragraph("<b>Areas for improvement</b>", styles["BodyText"])
+            Paragraph("<b>Areas for improvement</b>", styles["BodyReport"])
         )
-
-        story.extend(make_bullet_list(
-            interview["weaknesses"],
-            styles
-        ))
+        story.extend(
+            report_bullets(interview.get("weaknesses"), styles)
+        )
 
         story.append(
-            Paragraph("<b>Interviewer comments</b>", styles["BodyText"])
+            Paragraph("<b>Interviewer comments</b>", styles["BodyReport"])
+        )
+        story.extend(
+            report_bullets(interview.get("comments"), styles)
         )
 
-        story.extend(make_bullet_list(
-            interview["comments"],
-            styles
-        ))
+        story.append(
+            Paragraph("<b>Recommendations</b>", styles["BodyReport"])
+        )
+        story.extend(
+            report_bullets(interview.get("recommendations"), styles)
+        )
 
     else:
-
         story.append(
             Paragraph(
-                "Interview feedback is not available. "
-                "No interview score has been fabricated.",
-                styles["BodyText"]
+                "Interview feedback has not been submitted. "
+                "Interview performance has not been scored.",
+                styles["BodyReport"]
             )
         )
 
-    # Strengths and concerns
-    story.extend(make_section("11. Recruiter Assessment", styles))
+    # -----------------------------------------------------
+    # RECRUITER ASSESSMENT
+    # -----------------------------------------------------
 
-    story.append(
-        Paragraph("<b>Identified Strengths</b>", styles["BodyText"])
-    )
-
-    story.extend(make_bullet_list(
-        overall["strengths"],
-        styles
-    ))
-
-    story.append(
-        Spacer(1, 2 * mm)
+    story.extend(
+        report_section(
+            "Recruiter Assessment",
+            styles
+        )
     )
 
     story.append(
-        Paragraph("<b>Concerns and Evidence Gaps</b>", styles["BodyText"])
+        Paragraph(
+            "<b>Identified strengths</b>",
+            styles["BodyReport"]
+        )
     )
 
-    story.extend(make_bullet_list(
-        overall["concerns"],
-        styles
-    ))
+    story.extend(
+        report_bullets(
+            overall.get("strengths"),
+            styles
+        )
+    )
 
-    # Conclusion
-    story.extend(make_section("12. Hiring Recommendation", styles))
+    story.append(Spacer(1, 2 * mm))
 
-    conclusion_table = Table([
+    story.append(
+        Paragraph(
+            "<b>Concerns and evidence gaps</b>",
+            styles["BodyReport"]
+        )
+    )
+
+    story.extend(
+        report_bullets(
+            overall.get("concerns"),
+            styles
+        )
+    )
+
+    # -----------------------------------------------------
+    # FINAL RECOMMENDATION
+    # -----------------------------------------------------
+
+    story.extend(
+        report_section(
+            "Hiring Recommendation",
+            styles
+        )
+    )
+
+    recommendation = pdf_text(
+        overall.get("recommendation")
+    )
+
+    conclusion = pdf_text(
+        overall.get("conclusion")
+    )
+
+    recommendation_table = Table([
         [
             Paragraph(
-                f"<b>{pdf_text(overall['recommendation'])}</b><br/><br/>"
-                + pdf_text(overall["conclusion"]),
-                styles["BodyText"]
+                f"<b>{recommendation}</b><br/><br/>{conclusion}",
+                styles["BodyReport"]
             )
         ]
     ], colWidths=[167 * mm])
 
-    conclusion_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+    recommendation_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F1F5F9")),
         ("BOX", (0, 0), (-1, -1), 0.8, colors.HexColor("#CBD5E1")),
+        ("LINEBEFORE", (0, 0), (0, 0), 3, colors.HexColor("#4F46E5")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 12),
         ("RIGHTPADDING", (0, 0), (-1, -1), 12),
         ("TOPPADDING", (0, 0), (-1, -1), 12),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 12),
     ]))
 
-    story.append(conclusion_table)
+    story.append(recommendation_table)
 
     story.append(Spacer(1, 5 * mm))
 
     story.append(
         Paragraph(
-            "<b>Important:</b> This report is an AI-assisted "
-            "decision-support document. It is based on the candidate "
-            "information available in HireFlow. The recruiter must "
-            "validate the evidence and make the final hiring decision.",
-            styles["SmallText"]
+            "<b>Important notice:</b> This document is an AI-assisted "
+            "recruitment decision-support report. Its findings are based "
+            "on the information available in HireFlow and do not replace "
+            "independent recruiter review. The recruiter is responsible "
+            "for validating candidate information and making the final "
+            "hiring decision.",
+            styles["SmallReport"]
         )
     )
 
-    def add_page_footer(canvas, doc):
-
-        canvas.saveState()
-
-        canvas.setStrokeColor(
-            colors.HexColor("#E2E8F0")
-        )
-
-        canvas.line(
-            18 * mm,
-            13 * mm,
-            A4[0] - 18 * mm,
-            13 * mm,
-        )
-
-        canvas.setFont("Helvetica", 8)
-        canvas.setFillColor(
-            colors.HexColor("#64748B")
-        )
-
-        canvas.drawString(
-            18 * mm,
-            8 * mm,
-            "HireFlow | Confidential Candidate Evaluation"
-        )
-
-        canvas.drawRightString(
-            A4[0] - 18 * mm,
-            8 * mm,
-            f"Page {doc.page}"
-        )
-
-        canvas.restoreState()
-
+    # Build PDF with repeating corporate header and footer.
     document.build(
         story,
-        onFirstPage=add_page_footer,
-        onLaterPages=add_page_footer,
+        onFirstPage=add_report_header,
+        onLaterPages=add_report_header,
     )
 
     buffer.seek(0)
