@@ -116,6 +116,9 @@ export default function ApplicantDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+    const [reportLoading, setReportLoading] = useState(false);
+const [reportMode, setReportMode] = useState(null);
+const [reportUrl, setReportUrl] = useState(null);
 const fetchEvaluationReport = async () => {
   setReportLoading(true);
   setReportError("");
