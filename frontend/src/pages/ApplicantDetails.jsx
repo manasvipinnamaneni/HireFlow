@@ -42,10 +42,6 @@ const pretty = (value) =>
 
 const dateText = (value) =>
   value ? new Date(value).toLocaleString() : "Not provided";
-const [reportLoading, setReportLoading] = useState(false);
-const [reportMode, setReportMode] = useState(null);
-const [reportUrl, setReportUrl] = useState(null);
-const [reportError, setReportError] = useState("");
 const asText = (value) => {
   if (value == null || value === "") return "Not provided";
 
@@ -116,9 +112,10 @@ export default function ApplicantDetails() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-    const [reportLoading, setReportLoading] = useState(false);
-const [reportMode, setReportMode] = useState(null);
-const [reportUrl, setReportUrl] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportMode, setReportMode] = useState(null);
+  const [reportUrl, setReportUrl] = useState(null);
+  const [reportError, setReportError] = useState("");
 const fetchEvaluationReport = async () => {
   setReportLoading(true);
   setReportError("");
@@ -178,7 +175,7 @@ const handleDownloadReport = async () => {
   link.click();
   link.remove();
 
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 const closeReportViewer = () => {
@@ -189,10 +186,6 @@ const closeReportViewer = () => {
   setReportUrl(null);
   setReportMode(null);
 };
-  // AI Evaluation Report states
-  const [downloadingReport, setDownloadingReport] = useState(false);
-  const [reportError, setReportError] = useState("");
-
   const loadDetails = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -278,6 +271,12 @@ const closeReportViewer = () => {
     loadDetails();
   }, [loadDetails]);
 
+  useEffect(() => {
+    return () => {
+      if (reportUrl) URL.revokeObjectURL(reportUrl);
+    };
+  }, [reportUrl]);
+
   const latestResume = useMemo(
     () =>
       [...resumes].sort(
@@ -298,53 +297,6 @@ const closeReportViewer = () => {
     [];
 
   const links = candidate?.professional_links || {};
-
-  // DOWNLOAD AI CANDIDATE EVALUATION PDF
-  const downloadEvaluationReport = async () => {
-    if (!application?.id) return;
-
-    setDownloadingReport(true);
-    setReportError("");
-    setNotice("");
-
-    try {
-      const response = await api.get(
-        `/candidate-evaluations/applications/${application.id}/report`,
-        {
-          responseType: "blob",
-        }
-      );
-
-      const blob = new Blob(
-        [response.data],
-        { type: "application/pdf" }
-      );
-
-      const url = window.URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-
-      link.href = url;
-      link.download = `HireFlow_Evaluation_Application_${application.id}.pdf`;
-
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-
-      window.setTimeout(() => {
-        window.URL.revokeObjectURL(url);
-      }, 1000);
-
-      setNotice("Evaluation report download started successfully.");
-    } catch (e) {
-      setReportError(
-        e.response?.data?.detail ||
-          "Unable to download the evaluation report. Please check the backend evaluation endpoint."
-      );
-    } finally {
-      setDownloadingReport(false);
-    }
-  };
 
   const saveStatus = async () => {
     setSaving(true);
@@ -801,63 +753,6 @@ const closeReportViewer = () => {
                       No resume uploaded by this candidate.
                     </p>
                   )}
-                </Section>
-
-                {/* NEW: AI CANDIDATE EVALUATION REPORT */}
-                <Section
-                  title="AI Candidate Evaluation"
-                  icon={FileText}
-                >
-                  <div className="space-y-4">
-
-                    <p className="text-sm leading-6 text-slate-600">
-                      Generate and download an AI-powered evaluation
-                      report for this candidate based on their parsed
-                      resume and the job requirements.
-                    </p>
-
-                    <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
-                      <p className="mb-1 font-semibold text-slate-800">
-                        Candidate Evaluation Report
-                      </p>
-
-                      <p className="text-xs text-slate-500">
-                        Application #{application.id}
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={downloadEvaluationReport}
-                      disabled={downloadingReport}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {downloadingReport ? (
-                        <>
-                          <RefreshCw
-                            size={18}
-                            className="animate-spin"
-                          />
-                          Generating Report...
-                        </>
-                      ) : (
-                        <>
-                          <Download size={18} />
-                          Download Evaluation Report
-                        </>
-                      )}
-                    </button>
-
-                    {reportError && (
-                      <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                        <AlertCircle
-                          size={17}
-                          className="mt-0.5 shrink-0"
-                        />
-                        {reportError}
-                      </div>
-                    )}
-
-                  </div>
                 </Section>
 
                 <Section
