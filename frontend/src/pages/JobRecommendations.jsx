@@ -12,7 +12,7 @@ import {
   BrainCircuit,
 } from "lucide-react";
 
-import api from "../api/axios";
+import api from "../services/api";
 
 export default function JobRecommendations() {
   const [recommendations, setRecommendations] = useState([]);
