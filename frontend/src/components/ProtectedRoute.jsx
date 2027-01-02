@@ -1,7 +1,6 @@
 
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import Sidebar from "./Sidebar";
 
 export default function ProtectedRoute({ allowedRoles }) {
   const { token, user, loading } = useAuth();
@@ -26,15 +25,5 @@ export default function ProtectedRoute({ allowedRoles }) {
     return <Navigate to="/" replace />;
   }
 
-  return (
-    <div className="flex min-h-screen w-full">
-      {/* Shared Sidebar */}
-      <Sidebar />
-
-      {/* Main Page Content */}
-      <main className="min-w-0 min-h-screen flex-1 overflow-x-hidden">
-        <Outlet />
-      </main>
-    </div>
-  );
+  return <Outlet />;
 }
