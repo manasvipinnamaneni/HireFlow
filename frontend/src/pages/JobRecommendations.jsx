@@ -1,6 +1,5 @@
 
 import { useCallback, useEffect, useState } from "react";
-
 import {
   BrainCircuit,
   Sparkles,
@@ -12,16 +11,15 @@ import {
   XCircle,
   ArrowRight,
   AlertCircle,
+  Send,
 } from "lucide-react";
-
 import { useNavigate } from "react-router-dom";
 
 import Sidebar from "../components/Sidebar";
 import api from "../services/api";
 
 function formatScore(value) {
-  const score = Number(value || 0);
-  return `${score.toFixed(1)}%`;
+  return `${Number(value || 0).toFixed(1)}%`;
 }
 
 function getMatchLabel(score) {
@@ -52,8 +50,14 @@ function SkillBadge({ skill, matched }) {
   );
 }
 
-function RecommendationCard({ job, navigate }) {
+function RecommendationCard({
+  job,
+  applyingId,
+  appliedIds,
+  onApply,
+}) {
   const score = Number(job.match_score || 0);
+  const jobId = job.job_id ?? job.id;
 
   const matchedSkills = Array.isArray(job.skills_matched)
     ? job.skills_matched
@@ -64,6 +68,9 @@ function RecommendationCard({ job, navigate }) {
     : [];
 
   const experience = job.experience_analysis || {};
+
+  const isApplying = applyingId === jobId;
+  const isApplied = appliedIds.includes(jobId);
 
   return (
     <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition hover:shadow-md">
@@ -90,7 +97,8 @@ function RecommendationCard({ job, navigate }) {
 
             <span className="flex items-center gap-2">
               <Clock size={16} />
-              {job.experience_min ?? 0}–{job.experience_max ?? "Any"} years
+              {job.experience_min ?? 0}–
+              {job.experience_max ?? "Any"} years
             </span>
           </div>
         </div>
@@ -105,6 +113,7 @@ function RecommendationCard({ job, navigate }) {
         </div>
       </div>
 
+      {/* Compatibility */}
       <div className="mt-6">
         <div className="mb-2 flex items-center justify-between gap-3 text-sm">
           <span className="font-semibold text-slate-700">
@@ -126,12 +135,14 @@ function RecommendationCard({ job, navigate }) {
         </div>
       </div>
 
+      {/* AI Summary */}
       {job.ai_summary && (
         <p className="mt-5 text-sm leading-6 text-slate-600">
           {job.ai_summary}
         </p>
       )}
 
+      {/* Skills */}
       <div className="mt-6 grid gap-6 md:grid-cols-2">
         <section>
           <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-emerald-700">
@@ -180,6 +191,7 @@ function RecommendationCard({ job, navigate }) {
         </section>
       </div>
 
+      {/* Experience */}
       <div className="mt-6 border-t border-slate-200 pt-5">
         <h3 className="mb-2 text-sm font-semibold text-slate-700">
           Experience assessment
@@ -195,14 +207,34 @@ function RecommendationCard({ job, navigate }) {
         </p>
       </div>
 
-      <div className="mt-5 flex justify-end">
+      {/* Apply button for each job */}
+      <div className="mt-6 flex justify-end border-t border-slate-200 pt-5">
         <button
           type="button"
-          onClick={() => navigate("/jobs")}
-          className="flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-sky-600"
+          onClick={() => onApply(jobId)}
+          disabled={isApplying || isApplied || !jobId}
+          className={`flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold transition ${
+            isApplied
+              ? "cursor-not-allowed bg-emerald-100 text-emerald-700"
+              : "bg-sky-500 text-white hover:bg-sky-600 disabled:cursor-not-allowed disabled:opacity-60"
+          }`}
         >
-          Explore Jobs
-          <ArrowRight size={17} />
+          {isApplying ? (
+            <>
+              <RefreshCw size={17} className="animate-spin" />
+              Applying...
+            </>
+          ) : isApplied ? (
+            <>
+              <CheckCircle2 size={17} />
+              Applied
+            </>
+          ) : (
+            <>
+              <Send size={17} />
+              Apply Job
+            </>
+          )}
         </button>
       </div>
     </article>
@@ -215,6 +247,10 @@ export default function JobRecommendations() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [applyingId, setApplyingId] = useState(null);
+  const [appliedIds, setAppliedIds] = useState([]);
+  const [applyMessage, setApplyMessage] = useState("");
+  const [applyError, setApplyError] = useState("");
 
   const loadRecommendations = useCallback(async () => {
     try {
@@ -222,7 +258,6 @@ export default function JobRecommendations() {
       setError("");
 
       const response = await api.get("/job-recommendations/me");
-
       setData(response.data);
     } catch (err) {
       setError(
@@ -238,16 +273,43 @@ export default function JobRecommendations() {
     loadRecommendations();
   }, [loadRecommendations]);
 
+  // Submit an application using the existing HireFlow API.
+  const handleApply = async (jobId) => {
+    if (!jobId || applyingId !== null || appliedIds.includes(jobId)) {
+      return;
+    }
+
+    try {
+      setApplyingId(jobId);
+      setApplyError("");
+      setApplyMessage("");
+
+      await api.post("/applications/", {
+        job_id: jobId,
+      });
+
+      setAppliedIds((previous) => [...previous, jobId]);
+      setApplyMessage("Your job application was submitted successfully.");
+    } catch (err) {
+      setApplyError(
+        err.response?.data?.detail ||
+          "Unable to submit your application. Please try again."
+      );
+    } finally {
+      setApplyingId(null);
+    }
+  };
+
   const recommendations = Array.isArray(data?.recommendations)
     ? data.recommendations
     : [];
 
   return (
     <div className="hf-page-shell flex min-h-screen bg-slate-100">
-      {/* Render exactly one sidebar */}
       <Sidebar />
 
       <main className="min-w-0 flex-1 overflow-x-hidden p-5 md:p-8">
+        {/* Page header */}
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-sky-500">
@@ -265,19 +327,45 @@ export default function JobRecommendations() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={loadRecommendations}
-            disabled={loading}
-            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
-          >
-            <RefreshCw
-              size={17}
-              className={loading ? "animate-spin" : ""}
-            />
-            Refresh
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={() => navigate("/jobs")}
+              className="flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-3 text-sm font-semibold text-white transition hover:bg-sky-600"
+            >
+              Explore Jobs
+              <ArrowRight size={17} />
+            </button>
+
+            <button
+              type="button"
+              onClick={loadRecommendations}
+              disabled={loading}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw
+                size={17}
+                className={loading ? "animate-spin" : ""}
+              />
+              Refresh
+            </button>
+          </div>
         </header>
+
+        {/* Application feedback */}
+        {applyMessage && (
+          <div className="mb-5 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+            <CheckCircle2 size={19} />
+            {applyMessage}
+          </div>
+        )}
+
+        {applyError && (
+          <div className="mb-5 flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            <AlertCircle size={19} />
+            {applyError}
+          </div>
+        )}
 
         {error && (
           <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -298,6 +386,7 @@ export default function JobRecommendations() {
           </div>
         ) : data ? (
           <>
+            {/* Statistics */}
             <section className="mb-8 grid gap-5 md:grid-cols-2">
               <div className="flex items-center gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="rounded-xl bg-indigo-50 p-4 text-indigo-600">
@@ -330,6 +419,7 @@ export default function JobRecommendations() {
               </div>
             </section>
 
+            {/* Recommendations */}
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-bold text-slate-900">
                 Recommended for you
@@ -354,14 +444,6 @@ export default function JobRecommendations() {
                 <p className="mt-2 text-sm text-slate-500">
                   Update your profile and resume to improve your job matches.
                 </p>
-
-                <button
-                  type="button"
-                  onClick={() => navigate("/profile")}
-                  className="mt-5 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700"
-                >
-                  Update My Profile
-                </button>
               </div>
             ) : (
               <div className="space-y-5">
@@ -369,7 +451,9 @@ export default function JobRecommendations() {
                   <RecommendationCard
                     key={job.job_id ?? job.id ?? index}
                     job={job}
-                    navigate={navigate}
+                    applyingId={applyingId}
+                    appliedIds={appliedIds}
+                    onApply={handleApply}
                   />
                 ))}
               </div>
