@@ -51,8 +51,13 @@ function RoleDashboard() {
 function HomeRedirect() {
   const { user, loading } = useAuth();
 
-  if (loading) return <div className="p-8">Loading HireFlow...</div>;
-  if (!user) return <Navigate to="/login" replace />;
+  if (loading) {
+    return <div className="p-8">Loading HireFlow...</div>;
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
 
   return <Navigate to="/dashboard" replace />;
 }
@@ -60,9 +65,11 @@ function HomeRedirect() {
 function AppRoutes() {
   return (
     <Routes>
+      {/* Public Routes */}
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
 
+      {/* Common Protected Routes */}
       <Route
         element={
           <ProtectedRoute
@@ -79,6 +86,7 @@ function AppRoutes() {
         <Route path="/settings" element={<Settings />} />
       </Route>
 
+      {/* Admin Routes */}
       <Route element={<ProtectedRoute allowedRoles={["admin"]} />}>
         <Route path="/recruiters" element={<Recruiters />} />
         <Route path="/candidates" element={<Candidates />} />
@@ -88,22 +96,29 @@ function AppRoutes() {
         />
       </Route>
 
+      {/* Recruiter Routes */}
       <Route element={<ProtectedRoute allowedRoles={["recruiter"]} />}>
         <Route path="/company-profile" element={<CompanyProfile />} />
         <Route path="/resume-ranking" element={<ResumeRanking />} />
-        <Route path="/applicants/:applicationId" element={<ApplicantDetails />} />
+        <Route
+          path="/applicants/:applicationId"
+          element={<ApplicantDetails />}
+        />
       </Route>
 
+      {/* Candidate Routes */}
       <Route element={<ProtectedRoute allowedRoles={["candidate"]} />}>
         <Route path="/profile" element={<MyProfile />} />
         <Route path="/resumes" element={<CandidateResumes />} />
+
+        {/* AI Job Recommendations */}
+        <Route
+          path="/job-recommendations"
+          element={<JobRecommendations />}
+        />
       </Route>
 
-      <Route
-  path="/job-recommendations"
-  element={<JobRecommendations />}
-/>
-
+      {/* Fallback */}
       <Route path="*" element={<HomeRedirect />} />
     </Routes>
   );
