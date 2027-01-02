@@ -26,6 +26,7 @@ import MyProfile from "./pages/MyProfile";
 import ResumeRanking from "./pages/ResumeRanking";
 import ApplicantDetails from "./pages/ApplicantDetails";
 import CompanyProfile from "./pages/CompanyProfile";
+import JobRecommendations from "./pages/JobRecommendations";
 
 function ComingSoon({ title }) {
   return (
@@ -97,6 +98,11 @@ function AppRoutes() {
         <Route path="/profile" element={<MyProfile />} />
         <Route path="/resumes" element={<CandidateResumes />} />
       </Route>
+
+      <Route
+  path="/job-recommendations"
+  element={<JobRecommendations />}
+/>
 
       <Route path="*" element={<HomeRedirect />} />
     </Routes>

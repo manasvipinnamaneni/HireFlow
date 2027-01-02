@@ -41,7 +41,7 @@ from backend.app.routes.candidate_evaluation import router as candidate_evaluati
 from backend.app.routes.notification_log import router as notification_log_router
 from backend.app.routes.dashboard import router as dashboard_router
 from backend.app.routes.auth import router as auth_router
-
+from backend.app.routes.job_recommendations import router as job_recommendations_router
 # Create FastAPI application
 app = FastAPI(
     title="HireFlow",
@@ -130,3 +130,4 @@ app.include_router(notification_log_router)
 app.include_router(dashboard_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(job_recommendations_router)

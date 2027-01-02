@@ -182,14 +182,66 @@ def normalize_skill(skill):
 # CANDIDATE DATA
 # ---------------------------------------------------------
 
+
+def normalize_entries(items, section="general"):
+    """
+    Clean fragmented resume entries and combine continuation
+    records into meaningful entries.
+    """
+    if not items:
+        return []
+
+    cleaned = []
+
+    for item in items:
+        if isinstance(item, str):
+            value = item.strip()
+            if value:
+                cleaned.append({"description": value})
+            continue
+
+        if isinstance(item, dict):
+            record = {
+                str(k).strip().lower().replace(" ", "_"): v
+                for k, v in item.items()
+                if v not in (None, "", [], {})
+            }
+            if record:
+                cleaned.append(record)
+
+    if section == "projects":
+        grouped = []
+
+        for item in cleaned:
+            title = (
+                item.get("title")
+                or item.get("project_name")
+                or item.get("name")
+            )
+
+            description = item.get("description") or item.get("details")
+
+            if title:
+                grouped.append({
+                    "title": clean_text(title),
+                    "description": clean_text(description),
+                    "technologies": item.get("technologies", []),
+                })
+            elif grouped:
+                extra = clean_text(description)
+
+                if extra:
+                    previous = grouped[-1].get("description", "")
+                    grouped[-1]["description"] = (
+                        f"{previous}\n{extra}".strip()
+                    )
+
+        return grouped
+
+    return cleaned
+
+
 def get_candidate_profile(candidate, parsed_resume):
-    """
-    Combines saved candidate profile information with
-    parsed resume information.
-
-    Saved profile information is used as a fallback.
-    """
-
     profile_fields = [
         "skills",
         "education",
@@ -206,9 +258,16 @@ def get_candidate_profile(candidate, parsed_resume):
         profile_data = as_list(safe_get(candidate, field))
         resume_data = as_list(safe_get(parsed_resume, field))
 
-        # Prefer parsed resume information when present,
-        # but retain saved profile entries as well.
-        result[field] = profile_data + resume_data
+        combined = profile_data + resume_data
+
+        if field == "projects":
+            result[field] = normalize_entries(
+                combined, "projects"
+            )
+        else:
+            result[field] = combined
+
+    result["skills"] = unique_list(result["skills"])
 
     result["professional_summary"] = (
         safe_get(parsed_resume, "professional_summary")
@@ -228,8 +287,6 @@ def get_candidate_profile(candidate, parsed_resume):
             safe_get(candidate, "total_experience_years")
         ),
     )
-
-    result["skills"] = unique_list(result["skills"])
 
     return result
 
